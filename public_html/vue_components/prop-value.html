@@ -1,33 +1,48 @@
 <template id='prop-value-template'>
-<div v-if='!failed' class='cradle-value-input' style='display:flex;flex-direction:row;align-items:baseline;'>
-	<template v-if='ready'>
-		<select v-if='is_item && hardselect.length>0' v-model='d.statement.mainsnak.datavalue.value.id' @change='setQ($event.target.value)' class='custom-select custom-select-sm' style='width:auto;'>
-			<option v-for='q in hardselect' :key='q' :value='q'>
-				{{getLabel(q)}}
-			</option>
-		</select>
-		<template v-else-if='is_label_type'>
-			<input type='text' class='form-control form-control-sm' style='width:5rem' v-model='d.statement.language' tt_placeholder='ph_language' @change='onStringChange' />
-			<input type='text' class='form-control form-control-sm' style='width:25rem' v-model='d.statement.value' tt_placeholder='ph_text' @change='onStringChange' />
-		</template>
-		<template v-else-if='is_item'>
-			<class-typeahead-search v-if='class_filter' :initial_q='d.statement.mainsnak.datavalue.value.id' :language='tt.language' :class_filter='class_filter' @setq='setQ($event)'></class-typeahead-search>
-			<typeahead-search v-else :initial_q='d.statement.mainsnak.datavalue.value.id' :language='tt.language' @setq='setQ($event)'></typeahead-search>
-			<select v-if='softselect.length>0' v-model='d.statement.mainsnak.datavalue.value.id' @change='setQ($event.target.value)' class='custom-select custom-select-sm ml-1' style='width:auto;max-width:15rem;'>
-				<option value=''>&mdash;</option>
-				<option v-for='q in softselect' :key='q' :value='q'>
+<div v-if='!failed' class='cradle-value-input'>
+	<div class='cradle-value-row'>
+		<template v-if='ready'>
+			<select v-if='is_item && hardselect.length>0' v-model='d.statement.mainsnak.datavalue.value.id' @change='setQ($event.target.value)' class='custom-select custom-select-sm' style='width:auto;'>
+				<option v-for='q in hardselect' :key='q' :value='q'>
 					{{getLabel(q)}}
 				</option>
 			</select>
+			<template v-else-if='is_label_type'>
+				<input type='text' class='form-control form-control-sm' style='width:5rem' v-model='d.statement.language' tt_placeholder='ph_language' @change='onStringChange' />
+				<input type='text' class='form-control form-control-sm' style='width:25rem' v-model='d.statement.value' tt_placeholder='ph_text' @change='onStringChange' />
+			</template>
+			<template v-else-if='is_item'>
+				<class-typeahead-search v-if='class_filter' :initial_q='d.statement.mainsnak.datavalue.value.id' :language='tt.language' :class_filter='class_filter' @setq='setQ($event)'></class-typeahead-search>
+				<typeahead-search v-else :initial_q='d.statement.mainsnak.datavalue.value.id' :language='tt.language' @setq='setQ($event)'></typeahead-search>
+				<select v-if='softselect.length>0' v-model='d.statement.mainsnak.datavalue.value.id' @change='setQ($event.target.value)' class='custom-select custom-select-sm ml-1' style='width:auto;max-width:15rem;'>
+					<option value=''>&mdash;</option>
+					<option v-for='q in softselect' :key='q' :value='q'>
+						{{getLabel(q)}}
+					</option>
+				</select>
+			</template>
+			<template v-else-if='is_monolingual'>
+				<input type='text' class='form-control form-control-sm' style='width:5rem' v-model='d.statement.mainsnak.datavalue.value.language' tt_placeholder='ph_language' @change='onMonolingualChange' />
+				<input type='text' class='form-control form-control-sm' style='width:25rem' v-model='d.statement.mainsnak.datavalue.value.text' tt_placeholder='ph_text' @change='onMonolingualChange' />
+			</template>
+			<value-validator v-else-if='initial_snak' :prop='prop' :snak='initial_snak' @setvalue='onSetValue($event)'></value-validator>
+			<value-validator v-else :prop='prop' @setvalue='onSetValue($event)'></value-validator>
 		</template>
-		<template v-else-if='is_monolingual'>
-			<input type='text' class='form-control form-control-sm' style='width:5rem' v-model='d.statement.mainsnak.datavalue.value.language' tt_placeholder='ph_language' @change='onMonolingualChange' />
-			<input type='text' class='form-control form-control-sm' style='width:25rem' v-model='d.statement.mainsnak.datavalue.value.text' tt_placeholder='ph_text' @change='onMonolingualChange' />
-		</template>
-		<value-validator v-else-if='initial_snak' :prop='prop' :snak='initial_snak' @setvalue='onSetValue($event)'></value-validator>
-		<value-validator v-else :prop='prop' @setvalue='onSetValue($event)'></value-validator>
-	</template>
-	<span v-else class='cradle-spinner'></span>
+		<span v-else class='cradle-spinner'></span>
+	</div>
+	<div v-if='ready && !is_label_type' class='cradle-references'>
+		<div v-for='(ref,idx) in refs' :key='idx' class='cradle-reference-item'>
+			<a v-if='ref.url' :href='ref.url' target='_blank' rel='noopener' class='cradle-reference-url'>{{ref.url}}</a>
+			<span v-else class='text-muted'>&#128278; reference</span>
+			<button type='button' class='btn btn-sm btn-link cradle-ref-remove' title='Remove reference' aria-label='Remove reference' @click.prevent='removeReference(idx)'>&times;</button>
+		</div>
+		<div v-if='show_reference' class='cradle-reference-editor'>
+			<input ref='refinput' type='url' class='form-control form-control-sm' :class='{"is-invalid":ref_error}' v-model='ref_input' placeholder='https://...' @keyup.enter='addReference' @change='addReference' />
+			<button type='button' class='btn btn-sm btn-outline-primary' @click.prevent='addReference'>Add</button>
+			<button type='button' class='btn btn-sm btn-link' @click.prevent='cancelReference'>Cancel</button>
+		</div>
+		<button v-else type='button' class='btn btn-sm btn-link cradle-ref-toggle' @click.prevent='openReference'>&#128278; Add reference</button>
+	</div>
 </div>
 <div v-else class='text-muted' :title='prop'>{{prop}}</div>
 </template>
@@ -38,7 +53,7 @@
 
 Vue.component ( 'prop-value' , {
 	props : [ 'original' , 'prop' , 'num' , 'pv' ] ,
-	data : function () { return { d:{} , p:{} , hardselect:[] , softselect:[] , class_filter:'' , ready:false , ready_timer:'' , failed:false , is_label_type:false , initial_snak:null } } ,
+	data : function () { return { d:{} , p:{} , hardselect:[] , softselect:[] , class_filter:'' , ready:false , ready_timer:'' , failed:false , is_label_type:false , initial_snak:null , refs:[] , show_reference:false , ref_input:'' , ref_error:false } } ,
     created : function () {
     	var me = this ;
         me.is_label_type = (me.prop=="labels"||me.prop=="aliases"||me.prop=="descriptions") ;
@@ -51,6 +66,13 @@ Vue.component ( 'prop-value' , {
 	// Keep a restored value for value-validator based datatypes; it can
 	// initialise itself from a snak, so drafts survive an OAuth round trip.
 	if ( me.d.statement && me.statementHasValue ( me.d.statement ) ) me.initial_snak = me.d.statement.mainsnak ;
+
+	// Existing references (loaded from a draft or an item being edited)
+	if ( me.d.statement && Array.isArray ( me.d.statement.references ) ) {
+		$.each ( me.d.statement.references , function ( dummy , ref ) {
+			me.refs.push ( { url:me.referenceUrl ( ref ) , ref:ref } ) ;
+		} ) ;
+	}
 
         let p = wd.getItem ( me.prop ) ;
         me.p = typeof p == 'undefined' ? {} : p ;
@@ -109,8 +131,19 @@ Vue.component ( 'prop-value' , {
             var me = this ;
             me.d.is_valid = params.is_valid ;
             if ( params.is_valid ) {
-                me.d.statement = params.statement ;
+                let old = me.d.statement || {} ;
+                let st = params.statement ;
+                // A validator rebuilds the snak; keep edit metadata, qualifiers
+                // and references so an existing statement is updated, not duplicated.
+                $.each ( [ 'id' , 'hash' , 'qualifiers' , 'qualifiers-order' , 'references' , 'rank' ] , function ( dummy , k ) {
+                    if ( typeof old[k] != 'undefined' ) st[k] = old[k] ;
+                } ) ;
+                me.d.statement = st ;
                 me.d.is_changed = true ;
+                me.refs = [] ;
+                $.each ( st.references || [] , function ( dummy , ref ) {
+                    me.refs.push ( { url:me.referenceUrl ( ref ) , ref:ref } ) ;
+                } ) ;
             }
             me.$emit('datachanged',me.d) ;
         } ,
@@ -129,6 +162,94 @@ Vue.component ( 'prop-value' , {
             me.d.is_changed = true ;
             me.d.is_valid = ( v.language.length >= 2 && v.text != '' ) ;
             me.$emit('datachanged',me.d) ;
+        } ,
+        referenceUrl : function ( ref ) {
+            if ( !ref || !ref.snaks ) return '' ;
+            let snaks = ref.snaks.P854 || [] ;
+            for ( let i = 0 ; i < snaks.length ; i++ ) {
+                let s = snaks[i] ;
+                if ( s && s.datavalue && typeof s.datavalue.value == 'string' ) return s.datavalue.value ;
+            }
+            return '' ;
+        } ,
+        todayTimeValue : function () {
+            let d = new Date() ;
+            let y = d.getUTCFullYear() ;
+            let m = String ( d.getUTCMonth() + 1 ).padStart ( 2 , '0' ) ;
+            let day = String ( d.getUTCDate() ).padStart ( 2 , '0' ) ;
+            let host = 'www.wikidata.org' ;
+            try {
+                let base = ( typeof config != 'undefined' && config.wikibase_url ) ? config.wikibase_url : '' ;
+                let mm = String ( base ).match ( /^https?:\/\/([^/]+)/ ) ;
+                if ( mm != null ) host = mm[1] ;
+            } catch ( e ) {}
+            return {
+                time : '+' + y + '-' + m + '-' + day + 'T00:00:00Z' ,
+                timezone : 0 , before : 0 , after : 0 , precision : 11 ,
+                calendarmodel : 'http://' + host + '/entity/Q1985727'
+            } ;
+        } ,
+        makeReference : function ( url ) {
+            let snaks = {
+                P854 : [ { snaktype:'value' , property:'P854' , datavalue:{ value:url , type:'string' } } ]
+            } ;
+            let order = [ 'P854' ] ;
+            let tv = this.todayTimeValue() ;
+            if ( tv ) {
+                snaks.P813 = [ { snaktype:'value' , property:'P813' , datavalue:{ value:tv , type:'time' } } ] ;
+                order.push ( 'P813' ) ;
+            }
+            return { snaks:snaks , 'snaks-order':order } ;
+        } ,
+        syncReferences : function () {
+            let me = this ;
+            if ( !me.d.statement ) return ;
+            let raw = [] ;
+            $.each ( me.refs , function ( dummy , r ) {
+                if ( r && r.ref ) raw.push ( r.ref ) ;
+            } ) ;
+            if ( raw.length > 0 ) me.$set ( me.d.statement , 'references' , raw ) ;
+            else if ( typeof me.d.statement.references != 'undefined' ) me.$delete ( me.d.statement , 'references' ) ;
+            me.d.is_changed = true ;
+            me.$emit('datachanged',me.d) ;
+        } ,
+        openReference : function () {
+            this.show_reference = true ;
+            this.ref_error = false ;
+            let me = this ;
+            me.$nextTick ( function () {
+                if ( me.$refs.refinput ) me.$refs.refinput.focus() ;
+            } ) ;
+        } ,
+        cancelReference : function () {
+            this.show_reference = false ;
+            this.ref_input = '' ;
+            this.ref_error = false ;
+        } ,
+        addReference : function () {
+            let me = this ;
+            let url = String ( me.ref_input ).trim() ;
+            if ( url == '' ) {
+                me.show_reference = false ;
+                return ;
+            }
+            if ( !/^https?:\/\/\S+$/i.test ( url ) ) {
+                me.ref_error = true ;
+                return ;
+            }
+            me.ref_error = false ;
+            let duplicate = false ;
+            $.each ( me.refs , function ( dummy , r ) {
+                if ( r.url == url ) { duplicate = true ; return false ; }
+            } ) ;
+            if ( !duplicate ) me.refs.push ( { url:url , ref:me.makeReference ( url ) } ) ;
+            me.ref_input = '' ;
+            me.show_reference = false ;
+            me.syncReferences() ;
+        } ,
+        removeReference : function ( idx ) {
+            this.refs.splice ( idx , 1 ) ;
+            this.syncReferences() ;
         } ,
     	getLabel : function ( q ) {
     		let i = wd.getItem(q) ;
