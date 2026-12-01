@@ -47,6 +47,27 @@ function normaliseProp ( prop ) {
 	return /^P\d+$/.test(prop) ? prop : '' ;
 } ;
 
+// Remember which form the user was on before being sent to OAuth, so the
+// return trip can bring them back to it (form values are stored separately).
+function saveCradleReturnPath() {
+	try {
+		let p = window.location.hash.replace ( /^#/ , '' ) ;
+		if ( p != '' && p != '/' ) sessionStorage.setItem ( 'cradle_login_return' , p ) ;
+	} catch ( e ) {
+		// sessionStorage unavailable; nothing we can do
+	}
+} ;
+
+function takeCradleReturnPath() {
+	try {
+		let p = sessionStorage.getItem ( 'cradle_login_return' ) || '' ;
+		if ( p != '' ) sessionStorage.removeItem ( 'cradle_login_return' ) ;
+		return p ;
+	} catch ( e ) {
+		return '' ;
+	}
+} ;
+
 // Parse the form definitions from the source page wikitext. Format:
 //   == Subject name ==
 //   :en:Label for the subject
@@ -127,12 +148,16 @@ $(document).ready ( function () {
 
     vue_components.toolname = 'cradle' ;
 //    vue_components.components_base_url = 'https://tools.wmflabs.org/magnustools/resources/vue/' ; // For testing; turn off to use tools-static
+	// The widar login text links to api.php?action=authorize; remember the
+	// current form for any such link (including the one in login-status).
+	$(document).on ( 'click' , 'a[href*="action=authorize"]' , saveCradleReturnPath ) ;
     Promise.all ( [
         vue_components.loadComponents ( ['wd-date','wd-link','tool-translate','tool-navbar','commons-thumbnail','widar','autodesc','typeahead-search','value-validator',
             'vue_components/prop-value.html',
             'vue_components/main-page.html',
             'vue_components/subject-page.html',
             'vue_components/shex-page.html',
+            'vue_components/login-status.html',
             ] )
     ] )
     .then ( () => {
@@ -150,6 +175,12 @@ $(document).ready ( function () {
               ] ;
               router = new VueRouter({routes}) ;
               app = new Vue ( { router } ) .$mount('#app') ;
+              // Returning from OAuth lands on the tool root; navigate back to
+              // the form the user was editing. Its draft is restored by the page.
+              let return_path = takeCradleReturnPath() ;
+              if ( return_path != '' ) {
+                router.replace ( return_path ) .catch ( function () {} ) ;
+              }
             } ) ;
         } ) ;
 

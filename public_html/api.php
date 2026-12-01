@@ -50,6 +50,20 @@ try {
 	}
 	$widar->authorization_callback = isset ( $config->cradle_api ) ? $config->cradle_api : '' ;
 
+	# The prominent login bar links here to log out, then sends the user back
+	# to the tool instead of leaving them on a bare JSON response.
+	if ( isset ( $_REQUEST['action'] ) && $_REQUEST['action'] === 'logout' ) {
+		try {
+			$widar->process_request () ;
+		} catch ( Throwable $e ) {
+			# Not logged in, or OAuth unavailable; clearing was not needed
+			error_log ( 'cradle logout: ' . $e->getMessage () ) ;
+		}
+		$target = ( isset ( $config->cradle_url ) && $config->cradle_url !== '' ) ? $config->cradle_url : './' ;
+		header ( 'Location: ' . $target ) ;
+		exit ( 0 ) ;
+	}
+
 	ob_start () ;
 	$buffering = true ;
 	if ( $widar->render_reponse ( true ) ) {

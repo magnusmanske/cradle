@@ -94,6 +94,51 @@
 .cradle-created a {
 	font-family:monospace;
 }
+/* Prominent login status, visible at every screen width (the navbar
+   collapses below 992px and would otherwise hide the widar indicator) */
+.cradle-loginbar {
+	font-size:.95rem;
+	padding:.4rem 0;
+	border-bottom:1px solid rgba(0,0,0,.1);
+}
+.cradle-loginbar-warning {
+	background-color:#fef6e7;
+	border-left:4px solid #fc3;
+	color:#5f4b00;
+}
+.cradle-loginbar-success {
+	background-color:#eaf5ea;
+	border-left:4px solid #3c9;
+	color:#205020;
+}
+.cradle-loginbar-inner {
+	display:flex;
+	align-items:center;
+	justify-content:space-between;
+	flex-wrap:wrap;
+	gap:.5rem;
+}
+.cradle-loginbar-status {
+	flex:1 1 auto;
+	min-width:0;
+}
+.cradle-loginbar-icon {
+	display:inline-block;
+	width:1.4rem;
+	height:1.4rem;
+	line-height:1.4rem;
+	text-align:center;
+	border-radius:50%;
+	margin-right:.35rem;
+	font-weight:bold;
+	background-color:rgba(0,0,0,.08);
+}
+.cradle-loginbar-actions {
+	flex:0 0 auto;
+}
+.cradle-loginbar-actions .btn {
+	white-space:nowrap;
+}
 @media (max-width:600px) {
 	.cradle-form-row {
 		flex-direction:column;
@@ -112,6 +157,7 @@
 <body>
 	<div id='app-error'></div>
 	<div id='app'>
+		<login-status></login-status>
 		<tool-navbar>
 			<template slot='left'>
 				<li class="nav-item navthing">

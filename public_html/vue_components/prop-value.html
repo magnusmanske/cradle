@@ -19,6 +19,11 @@
 				</option>
 			</select>
 		</template>
+		<template v-else-if='is_monolingual'>
+			<input type='text' class='form-control form-control-sm' style='width:5rem' v-model='d.statement.mainsnak.datavalue.value.language' tt_placeholder='ph_language' @change='onMonolingualChange' />
+			<input type='text' class='form-control form-control-sm' style='width:25rem' v-model='d.statement.mainsnak.datavalue.value.text' tt_placeholder='ph_text' @change='onMonolingualChange' />
+		</template>
+		<value-validator v-else-if='initial_snak' :prop='prop' :snak='initial_snak' @setvalue='onSetValue($event)'></value-validator>
 		<value-validator v-else :prop='prop' @setvalue='onSetValue($event)'></value-validator>
 	</template>
 	<span v-else class='cradle-spinner'></span>
@@ -32,7 +37,7 @@
 
 Vue.component ( 'prop-value' , {
 	props : [ 'original' , 'prop' , 'num' , 'pv' ] ,
-	data : function () { return { d:{} , p:{} , hardselect:[] , softselect:[] , ready:false , ready_timer:'' , failed:false , is_label_type:false } } ,
+	data : function () { return { d:{} , p:{} , hardselect:[] , softselect:[] , ready:false , ready_timer:'' , failed:false , is_label_type:false , initial_snak:null } } ,
     created : function () {
     	var me = this ;
         me.is_label_type = (me.prop=="labels"||me.prop=="aliases"||me.prop=="descriptions") ;
@@ -40,7 +45,11 @@ Vue.component ( 'prop-value' , {
     	me.d.prop = me.prop ;
     	me.d.num = me.num ;
     	me.d.is_changed = false ;
-    	me.d.is_valid = false ;
+		me.d.is_valid = ( me.original && me.original.is_valid === true ) ;
+
+	// Keep a restored value for value-validator based datatypes; it can
+	// initialise itself from a snak, so drafts survive an OAuth round trip.
+	if ( me.d.statement && me.statementHasValue ( me.d.statement ) ) me.initial_snak = me.d.statement.mainsnak ;
 
         let p = wd.getItem ( me.prop ) ;
         me.p = typeof p == 'undefined' ? {} : p ;
@@ -60,10 +69,12 @@ Vue.component ( 'prop-value' , {
 
 		let finish = function () {
 			if ( me.ready ) return ;
-	    	if ( typeof me.d.statement == 'undefined' ) me.createStatement() ;
-	    	else me.d.is_valid = true ;
-		if ( me.hardselect.length>0 && me.is_item ) me.setQ ( me.hardselect[0] ) ;
-	    	me.ready = true ;
+			let is_new = ( typeof me.d.statement == 'undefined' ) ;
+			if ( is_new ) me.createStatement() ;
+			// Only apply the hard-select default to a genuinely new statement,
+			// so restoring a draft does not overwrite the saved value.
+			if ( me.hardselect.length>0 && me.is_item && is_new ) me.setQ ( me.hardselect[0] ) ;
+			me.ready = true ;
 		} ;
 
 		// Don't wait forever if the item labels cannot be loaded
@@ -79,6 +90,17 @@ Vue.component ( 'prop-value' , {
     updated : function () { tt.updateInterface(this.$el) ; } ,
     mounted : function () { tt.updateInterface(this.$el) ; } ,
     methods : {
+        statementHasValue : function ( statement ) {
+            if ( !statement || !statement.mainsnak || typeof statement.mainsnak.datavalue == 'undefined' ) return false ;
+            let v = statement.mainsnak.datavalue.value ;
+            if ( typeof v == 'string' ) return v.trim() != '' ;
+            if ( v && typeof v == 'object' ) {
+                if ( typeof v.text == 'string' ) return v.text.trim() != '' ;
+                if ( typeof v.id == 'string' ) return v.id != '' ;
+                return Object.keys ( v ).length > 0 ;
+            }
+            return v !== null && typeof v != 'undefined' ;
+        } ,
         onSetValue : function ( params ) {
             var me = this ;
             me.d.is_valid = params.is_valid ;
@@ -92,6 +114,16 @@ Vue.component ( 'prop-value' , {
             var me = this ;
             me.d.is_changed = true ;
             me.d.is_valid = ( String(me.d.statement.language).trim() != '' && String(me.d.statement.value).trim() != '' ) ;
+            me.$emit('datachanged',me.d) ;
+        } ,
+        onMonolingualChange : function () {
+            var me = this ;
+            if ( typeof me.d.statement == 'undefined' || typeof me.d.statement.mainsnak == 'undefined' ) return ;
+            let v = me.d.statement.mainsnak.datavalue.value ;
+            v.language = String(v.language).trim().toLowerCase() ;
+            v.text = String(v.text).trim() ;
+            me.d.is_changed = true ;
+            me.d.is_valid = ( v.language.length >= 2 && v.text != '' ) ;
             me.$emit('datachanged',me.d) ;
         } ,
     	getLabel : function ( q ) {
@@ -141,30 +173,46 @@ Vue.component ( 'prop-value' , {
                     type:'statement',
                     rank:'normal'
     			} ;
-            } else if ( me.p.raw && me.p.raw.datatype == "string" ) {
+            } else if ( me.is_monolingual ) {
                 statement = {
-    				mainsnak : {
+					mainsnak : {
                         snaktype:'value',
-    					property:me.prop,
-    					datavalue :{
-    						value:'',
-    						type:'string'
-    					}
-    				} ,
+						property:me.prop,
+						datavalue :{
+							value:{ text:'' , language:'' },
+							type:'monolingualtext'
+						}
+					} ,
                     type:'statement',
                     rank:'normal'
                 } ;
-    		} else {
+            } else if ( me.p.raw && me.p.raw.datatype == "string" ) {
+                statement = {
+					mainsnak : {
+                        snaktype:'value',
+						property:me.prop,
+						datavalue :{
+							value:'',
+							type:'string'
+						}
+					} ,
+                    type:'statement',
+                    rank:'normal'
+                } ;
+			} else {
 //                console.log ( "Don't understand property type '" + me.p.raw.datatype + "' of property " + me.prop ) ;
             }
     		me.$set ( me.d , 'statement' , statement ) ;
     	}
     } ,
-    computed : {
-    	is_item : function () {
-    		return typeof this.p.raw != 'undefined' && this.p.raw.datatype == 'wikibase-item' ;
-    	}
-    } ,
+	computed : {
+		is_item : function () {
+			return typeof this.p.raw != 'undefined' && this.p.raw.datatype == 'wikibase-item' ;
+		} ,
+		is_monolingual : function () {
+			return typeof this.p.raw != 'undefined' && this.p.raw.datatype == 'monolingualtext' ;
+		}
+	} ,
 	template : '#prop-value-template'
 } ) ;
 

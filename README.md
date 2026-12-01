@@ -38,4 +38,13 @@ composer install
 - `public_html/vue_components/shex-page.html` – form generated from an EntitySchema
 - `public_html/vue_components/form-mixin.js` – shared form state and item creation logic
 - `public_html/vue_components/prop-value.html` – one editable statement value
+- `public_html/vue_components/login-status.html` – prominent login state bar, visible on all screen sizes
 - `public_html/api.php` – OAuth/Widar API endpoint
+
+## Login and drafts
+
+The OAuth login state is shown in a bar above the navigation on every screen size.
+While editing a form, the entered values are kept in `sessionStorage` (keyed by
+route) so an OAuth round trip returns to the same form without losing work.
+Successful item creation clears that draft, and `api.php?action=logout` returns
+the user to the tool.

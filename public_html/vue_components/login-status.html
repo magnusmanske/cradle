@@ -1,0 +1,81 @@
+<template id='login-status-template'>
+<div v-if='w && w.loaded' class='cradle-loginbar' role='status' aria-live='polite' :class='w.is_logged_in ? "cradle-loginbar-success" : "cradle-loginbar-warning"'>
+	<div class='container cradle-loginbar-inner'>
+		<div class='cradle-loginbar-status'>
+			<template v-if='w.is_logged_in'>
+				<span class='cradle-loginbar-icon' aria-hidden='true'>&#10003;</span>
+				<span tt='welcome'></span>
+				<a class='wikidata' :href='user_url' target='_blank' rel='noopener'>{{user_name}}</a>
+			</template>
+			<template v-else>
+				<span class='cradle-loginbar-icon' aria-hidden='true'>!</span>
+				<span tt='log_into_widar'></span>
+			</template>
+		</div>
+		<div class='cradle-loginbar-actions'>
+			<a v-if='!w.is_logged_in' :href='login_url' class='btn btn-sm btn-primary' @click='onAuthClick'>Log in</a>
+			<a v-else :href='logout_url' class='btn btn-sm btn-outline-secondary' @click='onAuthClick'>Log out</a>
+		</div>
+	</div>
+</div>
+</template>
+
+<script>
+'use strict';
+
+// The tool-navbar collapses into a hamburger menu below 992px, which hides
+// the widar login indicator. This bar stays visible at every breakpoint and
+// makes the login state obvious before someone spends time on a form.
+Vue.component ( 'login-status' , {
+	data : function () { return { w : null , poll_timer : '' } } ,
+	created : function () {
+		let me = this ;
+		let grab = function () {
+			try {
+				if ( typeof widar != 'undefined' && widar ) { me.w = widar ; return true ; }
+			} catch ( e ) {
+				// widar is a global lexical binding; it may still be in its TDZ
+			}
+			return false ;
+		} ;
+		if ( !grab() ) {
+			let tries = 0 ;
+			me.poll_timer = setInterval ( function () {
+				tries++ ;
+				if ( grab() || tries > 50 ) {
+					clearInterval ( me.poll_timer ) ;
+					me.poll_timer = '' ;
+				}
+			} , 200 ) ;
+		}
+	} ,
+	beforeDestroy : function () {
+		if ( this.poll_timer != '' ) clearInterval ( this.poll_timer ) ;
+	} ,
+	computed : {
+		user_name : function () {
+			return ( this.w && this.w.userinfo && this.w.userinfo.name ) ? this.w.userinfo.name : '' ;
+		} ,
+		user_url : function () {
+			return 'https://www.wikidata.org/wiki/User:' + encodeURIComponent ( this.user_name.replace ( / /g , '_' ) ) ;
+		} ,
+		login_url : function () {
+			let base = ( typeof config != 'undefined' && config.cradle_api ) ? config.cradle_api : '/api.php' ;
+			return base + '?action=authorize' ;
+		} ,
+		logout_url : function () {
+			let base = ( typeof config != 'undefined' && config.cradle_api ) ? config.cradle_api : '/api.php' ;
+			return base + '?action=logout' ;
+		}
+	} ,
+	methods : {
+		onAuthClick : function () {
+			// Remember the current form so the OAuth round trip returns here
+			if ( typeof saveCradleReturnPath == 'function' ) saveCradleReturnPath() ;
+		}
+	} ,
+	updated : function () { tt.updateInterface ( this.$el ) ; } ,
+	mounted : function () { tt.updateInterface ( this.$el ) ; } ,
+	template : '#login-status-template'
+} ) ;
+</script>

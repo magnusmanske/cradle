@@ -13,6 +13,10 @@ let CradleFormMixin = {
 			creation_data : {} ,
 			warning_messages : [] ,
 			created_items : [] ,
+			last_created_item : '' ,
+			create_in_progress : false ,
+			create_timeout : '' ,
+			form_path : '' ,
 			vue_key_num : 0 ,
 			loading : true ,
 			error_message : '' ,
@@ -55,14 +59,73 @@ let CradleFormMixin = {
 		} ,
 		initFormData : function () {
 			let me = this ;
+			me.form_path = ( typeof me.$route != 'undefined' && me.$route ) ? me.$route.path : '' ;
 			me.data = {} ;
 			$.each ( me.fields , function ( dummy , f ) {
 				me.$set ( me.data , f.key , [ me.newElement() ] ) ;
 			} ) ;
+			// A draft may have been saved before the user was sent to OAuth;
+			// restore it so logging in does not lose the entered values.
+			me.restoreDraft() ;
 			me.updateEditElement() ;
 		} ,
 		resetForm : function () {
+			this.clearDraft() ;
 			this.initFormData() ;
+		} ,
+		draftKey : function () {
+			if ( this.form_path == '' ) return '' ;
+			return 'cradle_draft:' + this.form_path ;
+		} ,
+		saveDraft : function () {
+			let key = this.draftKey() ;
+			if ( key == '' ) return ;
+			try {
+				sessionStorage.setItem ( key , JSON.stringify ( {
+					ts : Date.now() ,
+					data : this.data ,
+					vue_key_num : this.vue_key_num
+				} ) ) ;
+			} catch ( e ) {
+				// Storage may be full or disabled; drafts are best-effort only
+			}
+		} ,
+		restoreDraft : function () {
+			let me = this ;
+			let key = me.draftKey() ;
+			if ( key == '' ) return false ;
+			try {
+				let raw = sessionStorage.getItem ( key ) ;
+				if ( !raw ) return false ;
+				sessionStorage.removeItem ( key ) ;
+				let d = JSON.parse ( raw ) ;
+				if ( !d || !d.data || Date.now() - ( d.ts || 0 ) > 6 * 60 * 60 * 1000 ) return false ;
+				$.each ( me.fields , function ( dummy , f ) {
+					let entries = d.data[f.key] ;
+					if ( Array.isArray ( entries ) && entries.length > 0 ) me.$set ( me.data , f.key , entries ) ;
+				} ) ;
+				// Keep generated vue_keys unique so new rows do not clash
+				let max_key = -1 ;
+				$.each ( d.data , function ( prop , entries ) {
+					$.each ( entries || [] , function ( i , e ) {
+						if ( e && typeof e.vue_key == 'number' && e.vue_key > max_key ) max_key = e.vue_key ;
+					} ) ;
+				} ) ;
+				if ( typeof d.vue_key_num == 'number' && d.vue_key_num - 1 > max_key ) max_key = d.vue_key_num - 1 ;
+				if ( max_key + 1 > me.vue_key_num ) me.vue_key_num = max_key + 1 ;
+				return true ;
+			} catch ( e ) {
+				return false ;
+			}
+		} ,
+		clearDraft : function () {
+			let key = this.draftKey() ;
+			if ( key == '' ) return ;
+			try {
+				sessionStorage.removeItem ( key ) ;
+			} catch ( e ) {
+				// Ignore
+			}
 		} ,
 		onAddElement : function ( prop ) {
 			this.data[prop].push ( this.newElement() ) ;
@@ -123,10 +186,13 @@ let CradleFormMixin = {
 				me.warning_messages.push ( "At least one label is required" ) ;
 			}
 			me.can_create_new_item = can_create ;
+			me.saveDraft() ;
 		} ,
 		doCreateItem : function () {
 			var me = this ;
-			if ( !me.can_create_new_item ) return ;
+			if ( !me.can_create_new_item || me.create_in_progress ) return ;
+			me.create_in_progress = true ;
+			me.last_created_item = '' ;
 			me.warning_messages = [ 'Creating item…' ] ;
 			me.can_create_new_item = false ;
 			let command = {
@@ -145,7 +211,13 @@ let CradleFormMixin = {
 			// Do not retry forever if widar keeps failing
 			if ( typeof widar != 'undefined' ) widar.maximum_number_of_tries = 3 ;
 
-			widar.run ( params , function ( d ) {
+			let finished = false ;
+			let finalize = function ( d ) {
+				if ( finished ) return ;
+				finished = true ;
+				me.create_in_progress = false ;
+				clearTimeout ( me.create_timeout ) ;
+				me.create_timeout = '' ;
 				$('#working').hide() ;
 				d = d || {} ;
 				if ( d.error != 'OK' || typeof d.res == 'undefined' || typeof d.res.entity == 'undefined' ) {
@@ -155,12 +227,27 @@ let CradleFormMixin = {
 					me.can_create_new_item = true ;
 					return ;
 				}
-				me.created_items.unshift ( d.res.entity.id ) ;
+				let q = d.res.entity.id ;
+				me.last_created_item = q ;
+				me.created_items.unshift ( q ) ;
 				me.logCreate() ;
 				// Clear the form so the same item is not accidentally created twice
 				me.resetForm() ;
 				me.warning_messages = [] ;
-			} ) ;
+			} ;
+
+			// widar retries failed requests; if it never calls back (network hang),
+			// stop the spinner rather than leaving it spinning forever.
+			me.create_timeout = setTimeout ( function () {
+				if ( finished ) return ;
+				finished = true ;
+				me.create_in_progress = false ;
+				me.create_timeout = '' ;
+				$('#working').hide() ;
+				me.warning_messages = [ 'No response from the server. Please reload the page and check your contributions before trying again.' ] ;
+			} , 60000 ) ;
+
+			widar.run ( params , finalize ) ;
 		} ,
 		logCreate : function () {
 			let me = this ;
