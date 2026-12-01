@@ -17,6 +17,7 @@ let CradleFormMixin = {
 			create_in_progress : false ,
 			create_timeout : '' ,
 			form_path : '' ,
+			is_dirty : false ,
 			vue_key_num : 0 ,
 			loading : true ,
 			error_message : '' ,
@@ -61,12 +62,14 @@ let CradleFormMixin = {
 			let me = this ;
 			me.form_path = ( typeof me.$route != 'undefined' && me.$route ) ? me.$route.path : '' ;
 			me.data = {} ;
+			me.is_dirty = false ;
 			$.each ( me.fields , function ( dummy , f ) {
 				me.$set ( me.data , f.key , [ me.newElement() ] ) ;
 			} ) ;
+			me.applyDefaults() ;
 			// A draft may have been saved before the user was sent to OAuth;
 			// restore it so logging in does not lose the entered values.
-			me.restoreDraft() ;
+			if ( me.restoreDraft() ) me.is_dirty = true ;
 			me.updateEditElement() ;
 		} ,
 		resetForm : function () {
@@ -79,7 +82,7 @@ let CradleFormMixin = {
 		} ,
 		saveDraft : function () {
 			let key = this.draftKey() ;
-			if ( key == '' ) return ;
+			if ( key == '' || !this.is_dirty ) return ;
 			try {
 				sessionStorage.setItem ( key , JSON.stringify ( {
 					ts : Date.now() ,
@@ -129,10 +132,12 @@ let CradleFormMixin = {
 		} ,
 		onAddElement : function ( prop ) {
 			this.data[prop].push ( this.newElement() ) ;
+			this.is_dirty = true ;
 			this.updateEditElement() ;
 		} ,
 		onRemoveElement : function ( prop , num ) {
 			this.data[prop].splice ( num , 1 ) ;
+			this.is_dirty = true ;
 			this.updateEditElement() ;
 		} ,
 		onDataChanged : function ( d ) {
@@ -147,7 +152,46 @@ let CradleFormMixin = {
 			} ) ;
 			if ( idx < 0 ) return ;
 			entries.splice ( idx , 1 , d ) ;
+			me.is_dirty = true ;
 			me.updateEditElement() ;
+		} ,
+		applyDefaults : function () {
+			let me = this ;
+			let defaults = ( me.s && me.s.defaults ) || {} ;
+			$.each ( me.lads , function ( dummy , lad ) {
+				let defs = defaults[lad] ;
+				if ( !defs ) return ;
+				$.each ( defs , function ( lang , text ) {
+					text = String ( text ).trim() ;
+					if ( text == '' ) return ;
+					let entries = me.data[lad] ;
+					if ( !entries ) return ;
+					// Do not overwrite an existing value in that language
+					let found = false ;
+					$.each ( entries , function ( i , e ) {
+						if ( e && e.statement && e.statement.language == lang && String ( e.statement.value ).trim() != '' ) {
+							found = true ;
+							return false ;
+						}
+					} ) ;
+					if ( found ) return ;
+					// Reuse an empty placeholder row, if there is one
+					let placed = false ;
+					$.each ( entries , function ( i , e ) {
+						if ( e && typeof e.statement == 'undefined' ) {
+							me.$set ( e , 'statement' , { language:lang , value:text } ) ;
+							me.$set ( e , 'is_valid' , true ) ;
+							placed = true ;
+							return false ;
+						}
+					} ) ;
+					if ( placed ) return ;
+					let ne = me.newElement() ;
+					ne.statement = { language:lang , value:text } ;
+					ne.is_valid = true ;
+					entries.push ( ne ) ;
+				} ) ;
+			} ) ;
 		} ,
 		updateEditElement : function () {
 			var me = this ;

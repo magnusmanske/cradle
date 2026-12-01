@@ -81,7 +81,7 @@ function parseSourceData ( wikitext ) {
 		let m = row.match ( /^={2,}\s*(.+?)\s*=+\s*$/ ) ;
 		if ( m !== null ) {
 			key = m[1].trim().toLowerCase().replace ( /\s+/g , '_' ) ;
-			if ( typeof subjects[key] == 'undefined' ) subjects[key] = { labels:{} , props:{} , instructions:{} } ;
+			if ( typeof subjects[key] == 'undefined' ) subjects[key] = { labels:{} , props:{} , instructions:{} , defaults:{} } ;
 			return ;
 		}
 		if ( key == '' || typeof subjects[key] == 'undefined' ) return ;
@@ -120,7 +120,12 @@ function parseSourceData ( wikitext ) {
 					return ;
 				}
 				if ( is_lad ) {
-					if ( opt_key == 'instruction' ) subjects[key].instructions[lad] = opt_val ;
+					if ( opt_key == 'instruction' ) {
+						subjects[key].instructions[lad] = opt_val ;
+					} else {
+						if ( typeof subjects[key].defaults[lad] == 'undefined' ) subjects[key].defaults[lad] = {} ;
+						subjects[key].defaults[lad][opt_key] = opt_val ;
+					}
 				} else {
 					pv[opt_key] = opt_val ;
 				}
