@@ -11,7 +11,8 @@
 			<input type='text' class='form-control form-control-sm' style='width:25rem' v-model='d.statement.value' tt_placeholder='ph_text' @change='onStringChange' />
 		</template>
 		<template v-else-if='is_item'>
-			<typeahead-search :initial_q='d.statement.mainsnak.datavalue.value.id' :language='tt.language' @setq='setQ($event)'></typeahead-search>
+			<class-typeahead-search v-if='class_filter' :initial_q='d.statement.mainsnak.datavalue.value.id' :language='tt.language' :class_filter='class_filter' @setq='setQ($event)'></class-typeahead-search>
+			<typeahead-search v-else :initial_q='d.statement.mainsnak.datavalue.value.id' :language='tt.language' @setq='setQ($event)'></typeahead-search>
 			<select v-if='softselect.length>0' v-model='d.statement.mainsnak.datavalue.value.id' @change='setQ($event.target.value)' class='custom-select custom-select-sm ml-1' style='width:auto;max-width:15rem;'>
 				<option value=''>&mdash;</option>
 				<option v-for='q in softselect' :key='q' :value='q'>
@@ -37,7 +38,7 @@
 
 Vue.component ( 'prop-value' , {
 	props : [ 'original' , 'prop' , 'num' , 'pv' ] ,
-	data : function () { return { d:{} , p:{} , hardselect:[] , softselect:[] , ready:false , ready_timer:'' , failed:false , is_label_type:false , initial_snak:null } } ,
+	data : function () { return { d:{} , p:{} , hardselect:[] , softselect:[] , class_filter:'' , ready:false , ready_timer:'' , failed:false , is_label_type:false , initial_snak:null } } ,
     created : function () {
     	var me = this ;
         me.is_label_type = (me.prop=="labels"||me.prop=="aliases"||me.prop=="descriptions") ;
@@ -57,6 +58,9 @@ Vue.component ( 'prop-value' , {
         if ( typeof me.pv != 'undefined' ) {
     		if ( typeof me.pv.hardselect != 'undefined' ) me.hardselect = String(me.pv.hardselect).split(',').map ( function ( s ) { return s.trim() ; } ) ;
     		if ( typeof me.pv.softselect != 'undefined' ) me.softselect = String(me.pv.softselect).split(',').map ( function ( s ) { return s.trim() ; } ) ;
+            if ( typeof me.pv.class != 'undefined' ) {
+                me.class_filter = $.grep ( String(me.pv.class).split(/[\s,]+/) , function ( q ) { return /^Q\d+$/.test(q) ; } ).join(',') ;
+            }
         }
         me.hardselect = $.grep ( me.hardselect , function ( q ) { return /^Q\d+$/.test ( q ) ; } ) ;
         me.softselect = $.grep ( me.softselect , function ( q ) { return /^Q\d+$/.test ( q ) ; } ) ;

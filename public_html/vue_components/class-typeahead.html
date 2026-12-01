@@ -1,0 +1,160 @@
+<template id='class-typeahead-template'>
+<div style='display:inline-block;'>
+	<form class='form' @submit.prevent='doSearch'>
+		<div style='white-space:nowrap;display:flex;'>
+			<input type='text' ref='search' class='form-control form-control-sm' style='width:20rem;' v-model='query' :placeholder='placeholder' @keyup='onKeyRelease' @keyup.esc='close' />
+			<button type='submit' class='btn btn-sm btn-outline-primary ml-1' aria-label='Search'>&#128269;</button>
+		</div>
+		<ul class='list-group mt-1 typeahead_search_results' v-if='is_search_done'>
+			<li v-if='results.length==0' class='list-group-item'><i>Nothing found</i></li>
+			<li v-for='r in results' :key='r.id' class='list-group-item typeahead_search_results_row' @click.prevent='onSelectResult(r)'>
+				<div style='flex-grow:1;'>
+					<div><b>{{r.label}}</b></div>
+					<div>{{r.description}}</div>
+				</div>
+				<div><small>[{{r.id}}]</small></div>
+			</li>
+		</ul>
+	</form>
+</div>
+</template>
+
+<script>
+'use strict';
+
+// Item search restricted to instances of one or more classes, using
+// CirrusSearch's haswbstatement: syntax. Used when a form property declares
+// e.g. ;P19:class:Q515 instead of (or in addition to) a select list.
+Vue.component ( 'class-typeahead-search' , {
+	template : '#class-typeahead-template' ,
+	props : [ 'initial_q' , 'language' , 'class_filter' , 'placeholder' ] ,
+	data : function () {
+		return { query:'' , last_query:'' , results:[] , is_search_done:false , timeout:'' , selected_q:'' , request:null } ;
+	} ,
+	created : function () {
+		let me = this ;
+		if ( typeof me.initial_q != 'undefined' && $.trim ( me.initial_q ) != '' ) {
+			me.selected_q = me.initial_q ;
+			wd.getItemBatch ( [ me.initial_q ] , function () {
+				let i = wd.getItem ( me.initial_q ) ;
+				if ( typeof i == 'undefined' ) return ;
+				me.query = i.getLabel ( me.getLanguage() ) || me.initial_q ;
+			} , 'labels' ) ;
+		}
+	} ,
+	mounted : function () {
+		if ( typeof tt != 'undefined' ) tt.updateInterface ( this.$el ) ;
+	} ,
+	updated : function () {
+		if ( typeof tt != 'undefined' ) tt.updateInterface ( this.$el ) ;
+	} ,
+	watch : {
+		initial_q : function ( new_q ) {
+			let me = this ;
+			if ( typeof new_q == 'undefined' || $.trim ( new_q ) == '' || new_q == me.selected_q ) return ;
+			me.selected_q = new_q ;
+			wd.getItemBatch ( [ new_q ] , function () {
+				let i = wd.getItem ( new_q ) ;
+				me.query = ( typeof i == 'undefined' ) ? new_q : ( i.getLabel ( me.getLanguage() ) || new_q ) ;
+			} , 'labels' ) ;
+		}
+	} ,
+	methods : {
+		getLanguage : function () {
+			return this.language || tt.language ;
+		} ,
+		classClause : function () {
+			let me = this ;
+			let classes = $.grep ( String ( me.class_filter || '' ).split ( /[\s,]+/ ) , function ( q ) {
+				return /^Q\d+$/.test ( q ) ;
+			} ) ;
+			if ( classes.length == 0 ) return '' ;
+			if ( classes.length == 1 ) return 'haswbstatement:P31=' + classes[0] ;
+			let parts = $.map ( classes , function ( q ) { return 'haswbstatement:P31=' + q ; } ) ;
+			return '(' + parts.join ( ' OR ' ) + ')' ;
+		} ,
+		close : function () {
+			this.is_search_done = false ;
+		} ,
+		onKeyRelease : function ( ev ) {
+			let me = this ;
+			if ( ev && ( ev.key == 'Escape' || ev.key == 'Enter' ) ) return ;
+			clearTimeout ( me.timeout ) ;
+			me.timeout = setTimeout ( function () { me.doSearch() } , 250 ) ;
+		} ,
+		doSearch : function () {
+			let me = this ;
+			let query = $.trim ( me.query ) ;
+			if ( query == '' ) {
+				me.results = [] ;
+				me.is_search_done = false ;
+				return ;
+			}
+			if ( query == me.last_query ) return ;
+			me.last_query = query ;
+
+			let clause = me.classClause() ;
+			let srsearch = ( clause == '' ) ? query : ( query + ' ' + clause ) ;
+
+			if ( me.request ) me.request.abort() ;
+			me.is_search_done = false ;
+			me.request = $.ajax ( {
+				url : config.wikibase_api ,
+				data : {
+					action:'query' ,
+					list:'search' ,
+					srnamespace:0 ,
+					srlimit:10 ,
+					srsearch:srsearch ,
+					format:'json' ,
+					origin:'*'
+				} ,
+				dataType:'json' ,
+				timeout:15000
+			} )
+			.done ( function ( d ) {
+				let ids = [] ;
+				$.each ( ( d.query && d.query.search ) || [] , function ( dummy , v ) {
+					ids.push ( v.title ) ;
+				} ) ;
+				me.loadSearchResults ( ids ) ;
+			} )
+			.fail ( function () {
+				me.results = [] ;
+				me.is_search_done = true ;
+			} ) ;
+		} ,
+		loadSearchResults : function ( ids ) {
+			let me = this ;
+			if ( ids.length == 0 ) {
+				me.results = [] ;
+				me.is_search_done = true ;
+				return ;
+			}
+			wd.getItemBatch ( ids , function () {
+				let language = me.getLanguage() ;
+				me.results = [] ;
+				$.each ( ids , function ( dummy , q ) {
+					let i = wd.getItem ( q ) ;
+					if ( typeof i == 'undefined' ) return ;
+					me.results.push ( {
+						id : q ,
+						label : i.getLabel ( language ) || q ,
+						description : i.getDesc ( language ) || ''
+					} ) ;
+				} ) ;
+				me.is_search_done = true ;
+			} , 'labels|descriptions' ) ;
+		} ,
+		onSelectResult : function ( r ) {
+			if ( typeof r == 'undefined' ) return ;
+			this.last_query = r.label ;
+			this.query = r.label ;
+			this.selected_q = r.id ;
+			this.is_search_done = false ;
+			this.results = [] ;
+			this.$emit ( 'setq' , r.id ) ;
+		}
+	}
+} ) ;
+</script>

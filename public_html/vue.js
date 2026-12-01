@@ -178,6 +178,7 @@ $(document).ready ( function () {
     Promise.all ( [
         vue_components.loadComponents ( ['wd-date','wd-link','tool-translate','tool-navbar','commons-thumbnail','widar','autodesc','typeahead-search','value-validator',
             'vue_components/prop-value.html',
+            'vue_components/class-typeahead.html',
             'vue_components/main-page.html',
             'vue_components/subject-page.html',
             'vue_components/shex-page.html',
