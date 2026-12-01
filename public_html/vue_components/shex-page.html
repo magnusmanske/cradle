@@ -10,6 +10,7 @@
             <span class='badge badge-warning ml-2'>Experimental</span>
         </div>
         <p v-if='getShExDesc' class='text-muted'>{{getShExDesc}}</p>
+        <div v-if='is_edit' class='text-muted mb-2'>Editing <wd-link :item='edit_q'></wd-link></div>
         <ul class='list-group mb-3'>
             <li v-for='f in fields' :key='f.key' class='list-group-item cradle-form-row'>
                 <div class='cradle-form-prop'>
@@ -30,12 +31,19 @@
             </li>
         </ul>
         <div v-if='widar.is_logged_in'>
-            <button v-if='can_create_new_item' class='btn btn-primary' tt='create_new_item' @click.prevent='doCreateItem'></button>
+            <button v-if='can_create_new_item' class='btn btn-primary' @click.prevent='doCreateItem'>
+                <span v-if='is_edit'>Save changes</span>
+                <span v-else tt='create_new_item'></span>
+            </button>
             <template v-else>
                 <div v-for='(msg,idx) in warning_messages' :key='idx' class='cradle-warning'>{{msg}}</div>
             </template>
         </div>
         <div v-else class='cradle-warning' tt='log_into_widar'></div>
+        <div v-if='is_edit && last_saved_item' class='alert alert-success mt-4' role='status' aria-live='polite'>
+            <span class='text-success' aria-hidden='true'>&#10003;</span>
+            Saved changes to <wd-link :item='last_saved_item'></wd-link>
+        </div>
         <div v-if='created_items.length>0' class='mt-4' role='status' aria-live='polite'>
             <h2 class='h6'><span class='text-success' aria-hidden='true'>&#10003;</span> <span tt='last_items_created'></span></h2>
             <div v-for='q in created_items' :key='q' class='cradle-created'>
@@ -51,7 +59,7 @@
 
 let ShexPage = Vue.extend ( {
     mixins : [ CradleFormMixin ] ,
-    props : [ 'e' ] ,
+    props : [ 'e' , 'q' ] ,
     data : function () { return { j:{} , create_item_log_method:'item from shex' } } ,
     created : function () {
         var me = this ;
@@ -151,7 +159,14 @@ let ShexPage = Vue.extend ( {
             me.s = s ;
             me.initFormData() ;
             me.beginLoading() ;
-            wd.getItemBatch ( to_load , me.finishLoading , 'labels|datatype' ) ;
+            wd.getItemBatch ( to_load , function () {
+                let after_item = function () {
+                    me.applyDefaults() ;
+                    me.finishLoading() ;
+                } ;
+                if ( typeof me.q != 'undefined' && me.q != '' ) me.initializeDataFromItem ( me.q , after_item ) ;
+                else after_item() ;
+            } , 'labels|datatype' ) ;
         } , function ( msg ) {
             me.loading = false ;
             me.error_message = msg ;

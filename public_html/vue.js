@@ -194,9 +194,11 @@ $(document).ready ( function () {
             loadSourcePage ( function () {
               const routes = [
                 { path: '/', component: MainPage , props:true },
+                { path: '/item/:q', component: MainPage , props:true },
                 { path: '/subject/:subject', component: SubjectPage , props:true },
                 { path: '/subject/:subject/:q', component: SubjectPage , props:true },
                 { path: '/shex/:e', component: ShexPage , props:true },
+                { path: '/shex/:e/:q', component: ShexPage , props:true },
               ] ;
               router = new VueRouter({routes}) ;
               app = new Vue ( { router } ) .$mount('#app') ;

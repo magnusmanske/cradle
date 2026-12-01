@@ -19,6 +19,12 @@ let CradleFormMixin = {
 			form_path : '' ,
 			is_dirty : false ,
 			query_params_applied : false ,
+			is_edit : false ,
+			edit_q : '' ,
+			edit_baserevid : 0 ,
+			last_saved_item : '' ,
+			original_claims : [] ,
+			original_lad : { labels:{} , descriptions:{} , aliases:{} } ,
 			vue_key_num : 0 ,
 			loading : true ,
 			error_message : '' ,
@@ -408,13 +414,20 @@ let CradleFormMixin = {
 			if ( !me.can_create_new_item || me.create_in_progress ) return ;
 			me.create_in_progress = true ;
 			me.last_created_item = '' ;
-			me.warning_messages = [ 'Creating item…' ] ;
+			me.last_saved_item = '' ;
+			me.warning_messages = [ me.is_edit ? 'Saving changes…' : 'Creating item…' ] ;
 			me.can_create_new_item = false ;
+			let save_data = me.buildSaveData() ;
 			let command = {
-				action:'wbeditentity',
-				new:'item',
-				data:JSON.stringify(me.creation_data)
+				action:'wbeditentity' ,
+				data:JSON.stringify(save_data)
 			} ;
+			if ( me.is_edit ) {
+				command.id = me.edit_q ;
+				if ( me.edit_baserevid ) command.baserevid = me.edit_baserevid ;
+			} else {
+				command.new = 'item' ;
+			}
 			$('#working').show() ;
 			let params = {
 				action:'generic',
@@ -436,19 +449,30 @@ let CradleFormMixin = {
 				$('#working').hide() ;
 				d = d || {} ;
 				if ( d.error != 'OK' || typeof d.res == 'undefined' || typeof d.res.entity == 'undefined' ) {
-					console.log ( JSON.parse(JSON.stringify(me.creation_data)) ) ;
+					console.log ( save_data ) ;
 					let msg = ( d.error && d.error != 'OK' ) ? d.error : 'Unexpected response from the server.' ;
 					me.warning_messages = [ msg ] ;
 					me.can_create_new_item = true ;
 					return ;
 				}
 				let q = d.res.entity.id ;
-				me.last_created_item = q ;
-				me.created_items.unshift ( q ) ;
 				me.logCreate() ;
-				// Clear the form so the same item is not accidentally created twice
-				me.resetForm() ;
-				me.warning_messages = [] ;
+				if ( me.is_edit ) {
+					// Rebuild from the saved entity so ids/hashes and removal state
+					// are fresh for a possible second save.
+					me.last_saved_item = q ;
+					me.applyEntityToForm ( d.res.entity ) ;
+					me.edit_baserevid = d.res.entity.lastrevid || me.edit_baserevid ;
+					me.is_dirty = false ;
+					me.clearDraft() ;
+					me.warning_messages = [] ;
+				} else {
+					me.last_created_item = q ;
+					me.created_items.unshift ( q ) ;
+					// Clear the form so the same item is not accidentally created twice
+					me.resetForm() ;
+					me.warning_messages = [] ;
+				}
 			} ;
 
 			// widar retries failed requests; if it never calls back (network hang),
@@ -473,9 +497,171 @@ let CradleFormMixin = {
 				dataType : 'jsonp'
 			} ) ;
 		} ,
-		initializeDataFromItem : function ( q ) {
-			// TODO: pre-fill the form from an existing item
+		initializeDataFromItem : function ( q , callback ) {
 			let me = this ;
+			callback = callback || function () {} ;
+			q = String ( q || '' ).trim().toUpperCase() ;
+			if ( !/^Q\d+$/.test ( q ) ) {
+				clearTimeout ( me.load_timeout ) ;
+				me.loading = false ;
+				me.error_message = 'Invalid item ID.' ;
+				return ;
+			}
+			// The AJAX request below has its own timeout; do not let the
+			// generic property-loading watchdog fire meanwhile.
+			clearTimeout ( me.load_timeout ) ;
+			$.ajax ( {
+				url : config.wikibase_api ,
+				data : {
+					action:'wbgetentities' ,
+					ids:q ,
+					props:'labels|descriptions|aliases|claims' ,
+					format:'json' ,
+					origin:'*'
+				} ,
+				dataType:'json' ,
+				timeout:20000
+			} )
+			.done ( function ( d ) {
+				let entity = ( d && d.entities ) ? d.entities[q] : undefined ;
+				if ( !entity || ( d && d.error ) || typeof entity.missing != 'undefined' ) {
+					clearTimeout ( me.load_timeout ) ;
+					me.loading = false ;
+					me.error_message = 'Could not load item ' + q + '.' ;
+					return ;
+				}
+				me.is_edit = true ;
+				me.edit_q = q ;
+				me.edit_baserevid = entity.lastrevid || 0 ;
+				me.applyEntityToForm ( entity ) ;
+				// An unsaved draft (for example after logging in) wins over the
+				// freshly loaded server state.
+				if ( me.restoreDraft() ) me.is_dirty = true ;
+				callback() ;
+			} )
+			.fail ( function () {
+				clearTimeout ( me.load_timeout ) ;
+				me.loading = false ;
+				me.error_message = 'Could not load item ' + q + '.' ;
+			} ) ;
+		} ,
+		makeEntityEntry : function ( statement ) {
+			let e = this.newElement() ;
+			e.statement = JSON.parse ( JSON.stringify ( statement ) ) ;
+			e.is_valid = true ;
+			if ( typeof statement.value == 'string' && typeof statement.language == 'string' ) {
+				e.is_valid = String ( statement.value ).trim() != '' ;
+			}
+			return e ;
+		} ,
+		applyEntityToForm : function ( entity ) {
+			let me = this ;
+			me.data = {} ;
+			me.original_claims = [] ;
+			me.original_lad = { labels:{} , descriptions:{} , aliases:{} } ;
+
+			// Remember the server state so removed claims/terms can be deleted.
+			// Only snaks with an actual value are shown; novalue/somevalue claims
+			// are left untouched, so they are not tracked as removable either.
+			let is_value_claim = function ( claim ) {
+				return claim && claim.mainsnak && claim.mainsnak.snaktype == 'value' && typeof claim.mainsnak.datavalue != 'undefined' ;
+			} ;
+			$.each ( me.s.props || {} , function ( prop ) {
+				$.each ( ( entity.claims && entity.claims[prop] ) || [] , function ( dummy , claim ) {
+					if ( claim.id && is_value_claim ( claim ) ) me.original_claims.push ( { id:claim.id , prop:prop } ) ;
+				} ) ;
+			} ) ;
+			$.each ( [ 'labels' , 'descriptions' ] , function ( dummy , lad ) {
+				$.each ( entity[lad] || {} , function ( lang , t ) {
+					if ( t && typeof t.value == 'string' ) me.original_lad[lad][lang] = t.value ;
+				} ) ;
+			} ) ;
+			$.each ( entity.aliases || {} , function ( lang , arr ) {
+				let vals = [] ;
+				$.each ( arr || [] , function ( dummy , t ) {
+					if ( t && typeof t.value == 'string' ) vals.push ( t.value ) ;
+				} ) ;
+				if ( vals.length > 0 ) me.original_lad.aliases[lang] = vals ;
+			} ) ;
+
+			$.each ( me.fields , function ( dummy , f ) {
+				let entries = [] ;
+				if ( f.is_lad ) {
+					if ( f.key == 'aliases' ) {
+						$.each ( entity.aliases || {} , function ( lang , arr ) {
+							$.each ( arr || [] , function ( dummy2 , t ) {
+								if ( t && typeof t.value == 'string' ) entries.push ( me.makeEntityEntry ( { language:t.language || lang , value:t.value } ) ) ;
+							} ) ;
+						} ) ;
+					} else {
+						$.each ( entity[f.key] || {} , function ( lang , t ) {
+							if ( t && typeof t.value == 'string' ) entries.push ( me.makeEntityEntry ( { language:t.language || lang , value:t.value } ) ) ;
+						} ) ;
+					}
+				} else {
+					$.each ( ( entity.claims && entity.claims[f.key] ) || [] , function ( dummy , claim ) {
+						if ( is_value_claim ( claim ) ) entries.push ( me.makeEntityEntry ( claim ) ) ;
+					} ) ;
+				}
+				if ( entries.length == 0 ) entries.push ( me.newElement() ) ;
+				me.$set ( me.data , f.key , entries ) ;
+			} ) ;
+
+			me.is_dirty = false ;
+			me.updateEditElement() ;
+		} ,
+		buildSaveData : function () {
+			let me = this ;
+			let data = JSON.parse ( JSON.stringify ( me.creation_data ) ) ;
+			if ( !me.is_edit ) return data ;
+
+			// Remove claims that existed on the server but are gone from the form
+			let present = {} ;
+			$.each ( me.data , function ( prop , entries ) {
+				if ( $.inArray ( prop , me.lads ) != -1 ) return ;
+				$.each ( entries || [] , function ( dummy , e ) {
+					if ( e && e.is_valid && e.statement && e.statement.id ) present[e.statement.id] = true ;
+				} ) ;
+			} ) ;
+			$.each ( me.original_claims , function ( dummy , oc ) {
+				if ( oc.id && !present[oc.id] ) {
+					if ( !data.claims ) data.claims = [] ;
+					data.claims.push ( { id:oc.id , remove:'' } ) ;
+				}
+			} ) ;
+
+			// Remove labels/descriptions whose language is no longer filled in
+			$.each ( [ 'labels' , 'descriptions' ] , function ( dummy , lad ) {
+				let current = {} ;
+				$.each ( me.data[lad] || [] , function ( dummy2 , e ) {
+					if ( e && e.is_valid && e.statement && String ( e.statement.value ).trim() != '' ) current[e.statement.language] = true ;
+				} ) ;
+				$.each ( me.original_lad[lad] || {} , function ( lang , orig_value ) {
+					if ( !current[lang] ) {
+						if ( !data[lad] ) data[lad] = [] ;
+						data[lad].push ( { language:lang , value:orig_value , remove:'' } ) ;
+					}
+				} ) ;
+			} ) ;
+
+			// Remove individual aliases that are no longer present
+			let current_aliases = {} ;
+			$.each ( me.data.aliases || [] , function ( dummy , e ) {
+				if ( e && e.is_valid && e.statement && String ( e.statement.value ).trim() != '' ) {
+					if ( !current_aliases[e.statement.language] ) current_aliases[e.statement.language] = {} ;
+					current_aliases[e.statement.language][e.statement.value] = true ;
+				}
+			} ) ;
+			$.each ( me.original_lad.aliases || {} , function ( lang , vals ) {
+				$.each ( vals , function ( dummy , val ) {
+					if ( !current_aliases[lang] || !current_aliases[lang][val] ) {
+						if ( !data.aliases ) data.aliases = [] ;
+						data.aliases.push ( { language:lang , value:val , remove:'' } ) ;
+					}
+				} ) ;
+			} ) ;
+
+			return data ;
 		} ,
 	}
 } ;
