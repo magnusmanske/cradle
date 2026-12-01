@@ -18,6 +18,7 @@ let CradleFormMixin = {
 			create_timeout : '' ,
 			form_path : '' ,
 			is_dirty : false ,
+			query_params_applied : false ,
 			vue_key_num : 0 ,
 			loading : true ,
 			error_message : '' ,
@@ -52,8 +53,18 @@ let CradleFormMixin = {
 			let me = this ;
 			clearTimeout ( me.load_timeout ) ;
 			me.error_message = '' ;
-			me.loading = false ;
-			me.updateEditElement() ;
+			let finalize = function () {
+				clearTimeout ( me.load_timeout ) ;
+				me.error_message = '' ;
+				me.loading = false ;
+				me.updateEditElement() ;
+			} ;
+			try {
+				me.applyQueryParams ( finalize ) ;
+			} catch ( e ) {
+				console.log ( e ) ;
+				finalize() ;
+			}
 		} ,
 		newElement : function () {
 			return { vue_key : ( this.vue_key_num++ ) } ;
@@ -191,6 +202,166 @@ let CradleFormMixin = {
 					ne.is_valid = true ;
 					entries.push ( ne ) ;
 				} ) ;
+			} ) ;
+		} ,
+		// Query parameters: Pxx=value, label[en]=..., description[en]=..., alias[en]=...
+		// Multiple values can be separated with "|".
+		queryValues : function ( val ) {
+			let ret = [] ;
+			let add = function ( v ) {
+				if ( v === null || typeof v == 'undefined' ) return ;
+				$.each ( String ( v ).split ( '|' ) , function ( dummy , s ) {
+					s = String ( s ).trim() ;
+					if ( s != '' ) ret.push ( s ) ;
+				} ) ;
+			} ;
+			if ( Array.isArray ( val ) ) $.each ( val , function ( dummy , v ) { add ( v ) ; } ) ;
+			else add ( val ) ;
+			return ret ;
+		} ,
+		queryValueToStatement : function ( prop , datatype , pv , raw ) {
+			raw = String ( raw ).trim() ;
+			if ( raw == '' ) return null ;
+
+			if ( datatype == 'wikibase-item' || /^Q\d+$/.test ( raw ) ) {
+				if ( !/^Q\d+$/.test ( raw ) ) return null ;
+				if ( typeof pv.hardselect != 'undefined' ) {
+					let allowed = String ( pv.hardselect ).split ( ',' ).map ( function ( s ) { return s.trim() ; } ) ;
+					if ( allowed.indexOf ( raw ) == -1 ) return null ;
+				}
+				return {
+					mainsnak : { snaktype:'value' , property:prop , datavalue:{ value:{ 'entity-type':'item' , 'numeric-id':parseInt ( raw.replace(/\D/g,'') , 10 ) , id:raw } , type:'wikibase-entityid' } } ,
+					type:'statement' , rank:'normal'
+				} ;
+			}
+
+			if ( datatype == 'monolingualtext' ) {
+				let lang = tt.language , text = raw ;
+				let m = raw.match ( /^([A-Za-z][A-Za-z0-9_-]*):(.*)$/ ) ;
+				if ( m != null ) { lang = m[1].toLowerCase() ; text = m[2] ; }
+				text = text.trim() ;
+				if ( text == '' ) return null ;
+				return {
+					mainsnak : { snaktype:'value' , property:prop , datavalue:{ value:{ text:text , language:lang } , type:'monolingualtext' } } ,
+					type:'statement' , rank:'normal'
+				} ;
+			}
+
+			let string_types = [ 'string' , 'external-id' , 'url' , 'commonsMedia' , 'math' , 'musical-notation' , 'geo-shape' , 'tabular-data' ] ;
+			if ( string_types.indexOf ( datatype ) != -1 ) {
+				return {
+					mainsnak : { snaktype:'value' , property:prop , datavalue:{ value:raw , type:'string' } } ,
+					type:'statement' , rank:'normal'
+				} ;
+			}
+
+			// time, quantity, etc. need wbparsevalue below
+			return undefined ;
+		} ,
+		parseValueToStatement : function ( prop , datatype , raw ) {
+			return new Promise ( function ( resolve ) {
+				if ( datatype == '' ) return resolve ( null ) ;
+				$.ajax ( {
+					url : config.wikibase_api ,
+					data : { action:'wbparsevalue' , datatype:datatype , values:raw , format:'json' , origin:'*' } ,
+					dataType : 'json' ,
+					timeout : 15000
+				} )
+				.done ( function ( d ) {
+					try {
+						let r = d.results && d.results[0] ;
+						if ( !r || typeof r.value == 'undefined' ) return resolve ( null ) ;
+						resolve ( {
+							mainsnak : { snaktype:'value' , property:prop , datavalue:{ value:r.value , type:r.type } } ,
+							type:'statement' , rank:'normal'
+						} ) ;
+					} catch ( e ) {
+						resolve ( null ) ;
+					}
+				} )
+				.fail ( function () { resolve ( null ) ; } ) ;
+			} ) ;
+		} ,
+		installQueryStatements : function ( prop , statements ) {
+			let me = this ;
+			if ( !statements || statements.length == 0 ) return ;
+			let entries = [] ;
+			$.each ( statements , function ( dummy , st ) {
+				let e = me.newElement() ;
+				e.statement = st ;
+				e.is_valid = true ;
+				entries.push ( e ) ;
+			} ) ;
+			me.$set ( me.data , prop , entries ) ;
+		} ,
+		applyQueryParams : function ( callback ) {
+			let me = this ;
+			callback = callback || function () {} ;
+			if ( me.query_params_applied ) return callback() ;
+			me.query_params_applied = true ;
+			let query = ( me.$route && me.$route.query ) ? me.$route.query : {} ;
+			if ( !query || Object.keys ( query ).length == 0 ) return callback() ;
+
+			let applied = false ;
+
+			// Term fields: label[en]=..., description[en]=..., alias[en]=...
+			let term_entries = { labels:[] , aliases:[] , descriptions:[] } ;
+			let term_re = /^(label|description|alias)[\[_]([A-Za-z][A-Za-z0-9_-]*)\]?$/i ;
+			$.each ( query , function ( qkey , qval ) {
+				let m = String ( qkey ).match ( term_re ) ;
+				if ( m == null ) return ;
+				let type = m[1].toLowerCase() + 's' ;
+				let lang = m[2].toLowerCase() ;
+				$.each ( me.queryValues ( qval ) , function ( dummy , text ) {
+					text = String ( text ).trim() ;
+					if ( text == '' ) return ;
+					let e = me.newElement() ;
+					e.statement = { language:lang , value:text } ;
+					e.is_valid = true ;
+					term_entries[type].push ( e ) ;
+					applied = true ;
+				} ) ;
+			} ) ;
+			$.each ( term_entries , function ( type , entries ) {
+				if ( entries.length > 0 ) me.$set ( me.data , type , entries ) ;
+			} ) ;
+
+			// Statement fields: P31=Q5, P577=2022-12-01, ...
+			let prop_promises = [] ;
+			$.each ( query , function ( qkey , qval ) {
+				let m = String ( qkey ).match ( /^(P\d+)$/i ) ;
+				if ( m == null ) return ;
+				let prop = m[1].toUpperCase() ;
+				let pv = ( me.s && me.s.props ) ? me.s.props[prop] : undefined ;
+				if ( typeof pv == 'undefined' ) return ; // not in this form
+				let item = wd.getItem ( prop ) ;
+				let datatype = ( item && item.raw && item.raw.datatype ) ? item.raw.datatype : '' ;
+				let values = me.queryValues ( qval ) ;
+				if ( values.length == 0 ) return ;
+
+				let sync_statements = [] ;
+				let async_promises = [] ;
+				$.each ( values , function ( dummy , raw ) {
+					let st = me.queryValueToStatement ( prop , datatype , pv , raw ) ;
+					if ( st === null ) return ;
+					if ( typeof st == 'undefined' ) async_promises.push ( me.parseValueToStatement ( prop , datatype , raw ) ) ;
+					else sync_statements.push ( st ) ;
+				} ) ;
+				if ( sync_statements.length == 0 && async_promises.length == 0 ) return ;
+
+				prop_promises.push ( Promise.all ( async_promises ).then ( function ( results ) {
+					let statements = sync_statements.slice() ;
+					$.each ( results , function ( dummy , st ) { if ( st ) statements.push ( st ) ; } ) ;
+					if ( statements.length > 0 ) {
+						me.installQueryStatements ( prop , statements ) ;
+						applied = true ;
+					}
+				} ) ) ;
+			} ) ;
+
+			Promise.all ( prop_promises ).then ( function () {
+				if ( applied ) me.is_dirty = true ;
+				callback() ;
 			} ) ;
 		} ,
 		updateEditElement : function () {
