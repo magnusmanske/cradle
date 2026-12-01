@@ -31,10 +31,10 @@ let CradleFormMixin = {
 			let me = this ;
 			let ret = [] ;
 			$.each ( me.lads , function ( dummy , key ) {
-				ret.push ( { key:key , is_lad:true , pv:undefined , mandatory:(key=='labels') } ) ;
+				ret.push ( { key:key , is_lad:true , pv:undefined , mandatory:(key=='labels') , instruction:((me.s.instructions||{})[key]||'') } ) ;
 			} ) ;
 			$.each ( me.s.props || {} , function ( key , pv ) {
-				ret.push ( { key:key , is_lad:false , pv:pv , mandatory:!!pv.mandatory } ) ;
+				ret.push ( { key:key , is_lad:false , pv:pv , mandatory:!!pv.mandatory , instruction:(pv.instruction||'') } ) ;
 			} ) ;
 			return ret ;
 		}

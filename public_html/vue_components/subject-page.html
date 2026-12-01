@@ -12,9 +12,12 @@
         <ul class='list-group mb-3'>
             <li v-for='f in fields' :key='f.key' class='list-group-item cradle-form-row'>
                 <div class='cradle-form-prop'>
-                    <template v-if='f.is_lad'><div :tt='f.key'></div></template>
-                    <template v-else><wd-link :item='f.key' :language='tt.language'></wd-link></template>
-                    <span v-if='f.mandatory' class='cradle-required' tt_title='mandatory'>*</span>
+                    <div class='cradle-form-prop-name'>
+                        <template v-if='f.is_lad'><div :tt='f.key'></div></template>
+                        <template v-else><wd-link :item='f.key' :language='tt.language'></wd-link></template>
+                        <span v-if='f.mandatory' class='cradle-required' tt_title='mandatory'>*</span>
+                    </div>
+                    <div v-if='f.instruction' class='cradle-instruction'>{{f.instruction}}</div>
                 </div>
                 <div class='cradle-form-values'>
                     <div v-for='(v,num) in data[f.key]' :key='v.vue_key' class='cradle-form-value'>

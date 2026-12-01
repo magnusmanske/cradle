@@ -81,7 +81,7 @@ function parseSourceData ( wikitext ) {
 		let m = row.match ( /^={2,}\s*(.+?)\s*=+\s*$/ ) ;
 		if ( m !== null ) {
 			key = m[1].trim().toLowerCase().replace ( /\s+/g , '_' ) ;
-			if ( typeof subjects[key] == 'undefined' ) subjects[key] = { labels:{} , props:{} } ;
+			if ( typeof subjects[key] == 'undefined' ) subjects[key] = { labels:{} , props:{} , instructions:{} } ;
 			return ;
 		}
 		if ( key == '' || typeof subjects[key] == 'undefined' ) return ;
@@ -92,18 +92,37 @@ function parseSourceData ( wikitext ) {
 			return ;
 		}
 
-		// Property with options: ";P31:hardselect:Q5|softselect:Q6"
+		// Statement options: ";P31:hardselect:Q5|softselect:Q6" or
+		// ";descriptions:instruction:One line of help" for the term fields.
 		if ( (m=row.match(/^;\s*(.+?)\s*:\s*(.+?)\s*$/)) !== null ) {
-			let prop = normaliseProp ( m[1] ) ;
-			if ( prop == '' ) return ;
-			if ( typeof subjects[key].props[prop] == 'undefined' ) subjects[key].props[prop] = {} ;
-			let pv = subjects[key].props[prop] ;
+			let raw_prop = m[1].trim() ;
+			let lad = raw_prop.toLowerCase() ;
+			let is_lad = ( lad == 'labels' || lad == 'aliases' || lad == 'descriptions' ) ;
+			if ( is_lad ) {
+				if ( typeof subjects[key].instructions[lad] == 'undefined' ) subjects[key].instructions[lad] = '' ;
+			} else {
+				lad = '' ;
+				let prop = normaliseProp ( raw_prop ) ;
+				if ( prop == '' ) return ;
+				if ( typeof subjects[key].props[prop] == 'undefined' ) subjects[key].props[prop] = {} ;
+				var pv = subjects[key].props[prop] ;
+			}
 			$.each ( m[2].split ( '|' ) , function ( dummy2 , part ) {
 				let p = part.match ( /^\s*(.+?)\s*:\s*(.+?)\s*$/ ) ;
+				let opt_key , opt_val ;
 				if ( p !== null ) {
-					pv[p[1].trim().toLowerCase()] = p[2].trim() ;
+					opt_key = p[1].trim().toLowerCase() ;
+					opt_val = p[2].trim() ;
 				} else if ( (p=part.match(/^\s*(.+?)\s*$/)) !== null ) {
-					pv[p[1].trim().toLowerCase()] = 1 ;
+					opt_key = p[1].trim().toLowerCase() ;
+					opt_val = 1 ;
+				} else {
+					return ;
+				}
+				if ( is_lad ) {
+					if ( opt_key == 'instruction' ) subjects[key].instructions[lad] = opt_val ;
+				} else {
+					pv[opt_key] = opt_val ;
 				}
 			} ) ;
 			return ;
